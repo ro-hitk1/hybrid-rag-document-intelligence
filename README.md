@@ -4,8 +4,7 @@ SENTIA AI is a modular Retrieval-Augmented Generation (RAG) application for aski
 
 The project includes a Streamlit interface, a reusable Python RAG pipeline, command-line entry points, and evaluation utilities for measuring answer quality, retrieval performance, and abstention behavior.
 
-**Live application:** [sentia-ai.streamlit.app](https://sentia-ai.streamlit.app/)  
-**Repository:** [RAG-Based-Intelligent-Question-Answering-system](https://github.com/ro-hitk1/RAG-Based-Intelligent-Question-Answering-system)  
+**Repository:** https://github.com/ro-hitk1/hybrid-rag-document-intelligence  
 **Author:** Rohit · [GitHub](https://github.com/ro-hitk1)
 
 ---
