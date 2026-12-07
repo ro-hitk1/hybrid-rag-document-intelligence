@@ -1,235 +1,236 @@
-# RAG-Based Intelligent Document Assistant
+# SENTIA AI — Advanced Hybrid RAG Document Assistant
 
-An AI-powered document question-answering application that allows users to upload PDF documents and ask questions in natural language. Built using **Retrieval-Augmented Generation (RAG)**, LangChain, Google Gemini Embeddings, FAISS, Groq, and Streamlit.
+SENTIA AI is a modular Retrieval-Augmented Generation (RAG) application for asking natural-language questions about your documents. It combines semantic vector retrieval, BM25 keyword retrieval, Reciprocal Rank Fusion (RRF), Cross-Encoder reranking, and context-grounded answer generation.
 
-The application retrieves relevant information from uploaded documents and uses a Large Language Model (LLM) to generate context-aware answers grounded in the retrieved content.
+The project includes a Streamlit interface, a reusable Python RAG pipeline, command-line entry points, and evaluation utilities for measuring answer quality, retrieval performance, and abstention behavior.
 
-## 🚀 Live Demo
-
-**Live Application:** https://sentia-ai.streamlit.app/
-
-**GitHub Repository:** [RAG-Based Intelligent Question Answering System](https://github.com/ro-hitk1/RAG-Based-Intelligent-Question-Answering-system)
+**Live application:** [sentia-ai.streamlit.app](https://sentia-ai.streamlit.app/)  
+**Repository:** [RAG-Based-Intelligent-Question-Answering-system](https://github.com/ro-hitk1/RAG-Based-Intelligent-Question-Answering-system)  
+**Author:** Rohit · [GitHub](https://github.com/ro-hitk1)
 
 ---
 
-## 📌 Project Overview
+## Features
 
-Traditional Large Language Models can generate responses that are not necessarily grounded in a user's documents. This project addresses that limitation using Retrieval-Augmented Generation (RAG).
+### Document ingestion
 
-Users can upload a PDF document, ask questions about its contents, and receive answers based on relevant document passages.
+Upload one document at a time through the Streamlit interface, or pass multiple files to the Python pipeline/CLI. The ingestion module supports:
 
-Instead of relying entirely on the LLM's pretrained knowledge, the application retrieves relevant document chunks from a vector database and supplies them as context to the model.
+- **PDF** — page-level text extraction with OCR fallback for pages without extractable text.
+- **HTML / HTM** — extracts page text and retains the document title as metadata.
+- **DOCX** — extracts paragraph text.
+- **TXT, MD, CSV, JSON, XML** — loads text content.
+- **PNG, JPG, JPEG, TIF, TIFF, BMP** — extracts text using Tesseract OCR.
 
-### Key Objectives
+Page, source, and file-type metadata are retained where available for source attribution and filtering.
 
-- Enable natural-language interaction with PDF documents.
-- Retrieve relevant information using semantic similarity.
-- Generate context-aware answers using an LLM.
-- Reduce unsupported or fabricated responses through context-grounded prompting.
-- Display retrieved document content and source-page information for transparency.
+### Configurable chunking
+
+Three chunking strategies are available:
+
+| Strategy | Description | Default configuration |
+|---|---|---|
+| Recursive | Splits text using paragraph, newline, and whitespace separators. | 1,000-character chunks; 200-character overlap |
+| Semantic | Groups adjacent sentences using cosine similarity between Gemini embeddings. | Similarity threshold: 0.78; target size range: 250–1,200 characters |
+| Parent-child | Retrieves smaller child chunks and expands them to their associated parent chunks. | Parent: 2,000 characters; child: 500 characters; overlap: 80 characters |
+
+### Hybrid retrieval and ranking
+
+- **FAISS vector search** retrieves semantically similar chunks.
+- **BM25** retrieves keyword-relevant chunks.
+- **Reciprocal Rank Fusion (RRF)** merges the vector and BM25 rankings when hybrid retrieval is selected.
+- **Metadata filtering** supports exact values, lists/sets, and comparison operators (`eq`, `in`, `gte`, `lte`).
+- **Cross-Encoder reranking** reorders candidate chunks by query relevance.
+- **Parent expansion** restores the larger parent chunk when parent-child chunking is used.
+- **Contextual compression** is configurable and uses a Cross-Encoder to score text segments for query relevance. See [Implementation notes](#implementation-notes-and-limitations) for a current sentence-splitting caveat.
+- **Optional query rewriting** can transform a user question into a concise retrieval query. It is disabled by default.
+
+### Grounded answer generation
+
+The application uses Groq-hosted `openai/gpt-oss-120b` to generate answers from retrieved context. The prompt instructs the model to use only the supplied context and to respond with `I don't know based on the provided document.` when the answer is not available there.
+
+The UI displays source filenames and page numbers separately from the generated answer. Retrieved context chunks can also be expanded for inspection.
+
+### Streamlit interface
+
+- Single-document upload and indexing.
+- Selectable chunking and retrieval strategies.
+- Adjustable final retrieval count (top-k).
+- Metadata filters for file type and PDF pages.
+- Multi-turn chat history for the currently indexed document.
+- Source attribution and retrieved-context inspection.
+- Query latency, average sequential query rate, indexing latency, and document ingestion rate metrics.
 
 ---
 
-## ✨ Features
-
-- **PDF Upload:** Upload PDF documents directly through the Streamlit interface.
-- **Document Processing:** Extract text and prepare documents for retrieval.
-- **Intelligent Chunking:** Split documents into smaller overlapping chunks.
-- **Semantic Search:** Retrieve relevant document sections using Google Gemini embeddings and FAISS.
-- **AI-Powered Answers:** Generate responses using Groq-hosted GPT-OSS-120B.
-- **Context-Grounded Responses:** Instruct the model to answer using retrieved document context.
-- **Source Attribution:** Display source document names and page numbers.
-- **Retrieved Context Inspection:** View the document passages used to generate an answer.
-- **Interactive Interface:** Ask multiple questions through a Streamlit application.
-
----
-
-## 🏗️ System Architecture
-
-The application follows a Retrieval-Augmented Generation pipeline.
+## Architecture
 
 ```text
-              User
-               |
-               v
-       Upload PDF Document
-               |
-               v
-        PDF Text Extraction
-               |
-               v
-       Text Preprocessing
-               |
-               v
-        Document Chunking
-       (1000 characters,
-        200 overlap)
-               |
-               v
-      Google Gemini Embeddings
-               |
-               v
-         FAISS Vector Store
-               |
-               |
-       User Question
-               |
-               v
-      Query Embedding & Search
-               |
-               v
-       Retrieve Top 3 Chunks
-               |
-               v
-      Context + User Question
-               |
-               v
-       Groq GPT-OSS-120B
-               |
-               v
-       Context-Based Answer
-               |
-               v
-      Answer + Source Details
+                    User / Streamlit / CLI
+                              |
+                              v
+                     Document ingestion
+        PDF | HTML | DOCX | TXT/MD/CSV/JSON/XML | Images
+                              |
+                              v
+                  Text extraction and OCR
+                              |
+                              v
+                    Configurable chunking
+              Recursive | Semantic | Parent-child
+                              |
+                              v
+                  Gemini embedding generation
+                    + SQLite embedding cache
+                              |
+                 +------------+------------+
+                 |                         |
+                 v                         v
+          FAISS vector index          BM25 retriever
+                 |                         |
+                 +------------+------------+
+                              |
+                              v
+                  Metadata filtering
+                              |
+                              v
+                 Reciprocal Rank Fusion
+                   (hybrid mode only)
+                              |
+                              v
+                    Candidate selection
+                              |
+                              v
+                  Cross-Encoder reranking
+                              |
+                              v
+                  Parent chunk expansion
+                  (parent-child mode only)
+                              |
+                              v
+                  Contextual compression
+                              |
+                              v
+                 Groq LLM answer generation
+                              |
+                              v
+             Answer + sources + retrieved context
 ```
 
-### How RAG Works in This Project
+### Retrieval flow
 
-**1. Document Ingestion**
-
-The user uploads a PDF. The application extracts text from its pages using PyPDF.
-
-**2. Text Preprocessing**
-
-Extracted text is normalized to remove unnecessary whitespace while retaining page-level source metadata.
-
-**3. Document Chunking**
-
-The extracted content is divided into smaller chunks using LangChain's `RecursiveCharacterTextSplitter`.
-
-Configuration:
-
-| Parameter | Value |
-|---|---:|
-| Chunk size | 1000 characters |
-| Chunk overlap | 200 characters |
-| Separators | Paragraph, newline, space, empty string |
-
-Overlapping chunks help preserve context across chunk boundaries.
-
-**4. Embedding Generation**
-
-Google's `gemini-embedding-001` model converts document chunks into numerical vector representations.
-
-**5. Vector Storage**
-
-FAISS stores the embeddings and enables efficient similarity-based retrieval.
-
-**6. Question Retrieval**
-
-When a user submits a question, the application retrieves the top 3 most relevant document chunks.
-
-**7. Answer Generation**
-
-The retrieved passages and user question are passed to Groq-hosted `openai/gpt-oss-120b`.
-
-The prompt instructs the model to answer using the supplied context and avoid relying on external knowledge.
-
-**8. Response and Source Display**
-
-The application displays the generated answer, source-page information, and retrieved document contexts.
+1. The document loader extracts text and records source metadata.
+2. The selected chunking strategy creates retrieval units. Semantic chunking uses Gemini embeddings to compare adjacent sentence vectors.
+3. Gemini generates embeddings for the chunks. When enabled, the SQLite cache stores embeddings by a hash of the model name and text, avoiding repeated embedding requests for cached content.
+4. FAISS and BM25 indexes are built from the chunks.
+5. At query time, the configured retriever obtains vector candidates, keyword candidates, or both. Hybrid mode merges the two rankings using RRF.
+6. Metadata filters are applied to the retrieved candidates. The Cross-Encoder reranks candidates when reranking is enabled.
+7. Parent-child mode expands selected child chunks to their parent chunks. The contextual-compression stage then processes the selected text when enabled.
+8. The Groq model receives the question and retrieved text and generates a context-grounded answer. Source metadata and retrieved contexts are returned separately for display.
 
 ---
 
-## 🛠️ Technology Stack
+## Technology stack
 
-| Technology | Purpose |
-|---|---|
-| Python | Core programming language |
-| Streamlit | Interactive web application |
-| LangChain | RAG pipeline and LLM integration |
-| PyPDF | PDF text extraction |
-| Google Gemini Embeddings | Document and query embeddings |
-| FAISS | Vector storage and similarity search |
-| Groq API | LLM inference |
-| GPT-OSS-120B | Answer generation |
-| python-dotenv | Local environment variable management |
-| Git & GitHub | Version control and source code hosting |
-| Streamlit Community Cloud | Application deployment |
+| Component | Technology | Purpose |
+|---|---|---|
+| Language | Python | Application and pipeline implementation |
+| UI | Streamlit | Document workspace and question-answering chat |
+| RAG orchestration | LangChain | Document, embedding, prompt, and model integrations |
+| PDF parsing | pypdf | PDF text extraction |
+| HTML parsing | BeautifulSoup4 | HTML text extraction |
+| DOCX parsing | python-docx | Word document text extraction |
+| OCR | Tesseract, pytesseract, pdf2image, Poppler | Image OCR and PDF OCR fallback |
+| Embeddings | Google Gemini `models/gemini-embedding-001` | Document and query vectors |
+| Vector search | FAISS (`faiss-cpu`) | Similarity search over embeddings |
+| Keyword search | rank-bm25 | BM25 retrieval |
+| Reranking / compression | sentence-transformers Cross-Encoder | Query-document relevance scoring |
+| LLM inference | Groq `openai/gpt-oss-120b` | Context-grounded answer generation and LLM-as-a-judge evaluation |
+| Embedding cache | SQLite | Persistent embedding cache |
 
 ---
 
-## 📂 Project Structure
+## Project structure
 
 ```text
 RAG-Based-Intelligent-Question-Answering-system/
 │
-├── app.py                  # Streamlit application
-├── rag_pipeline.py         # Core RAG pipeline
-├── RAG_Notebook.ipynb      # Experimental implementation
-├── test_pipeline.py        # Pipeline testing script
-├── requirements.txt        # Python dependencies
-├── pyproject.toml          # Project configuration
-├── README.md               # Project documentation
-├── .gitignore              # Ignored files
+├── app.py                  # Streamlit document assistant
+├── main.py                 # Single-question CLI; accepts multiple input files
+├── test.py                 # Interactive PDF question-answering CLI
+├── evaluate.py             # Compare evaluation results for K = 2, 4, and 6
+├── evaluation.py           # Answer, retrieval, and abstention evaluation metrics
 │
-└── .env                    # Local API keys (not committed)
+├── pipeline.py             # RAG pipeline orchestration
+├── ingestion.py             # Document loading and OCR
+├── chunking.py              # Recursive, semantic, and parent-child chunking
+├── embeddings.py            # Gemini embeddings and SQLite cache
+├── vectorstore.py           # FAISS index creation and persistence helpers
+├── retrieval.py             # BM25, RRF, metadata filtering, reranking, compression
+├── reranking.py             # Cross-Encoder reranking component
+├── query.py                 # Optional query rewriting
+├── generation.py            # Groq LLM, grounded prompt, and answer generation
+├── config.py                # Central RAG configuration
+│
+├── requirements.txt         # Python package dependencies
+├── IMPLEMENTATION_NOTES.txt # Notes on recent implementation changes
+├── README.md                # Project documentation
+└── .env                     # Local API keys (create locally; do not commit)
 ```
-
-*The structure above describes the application files; adjust it if your final GitHub repository uses a different directory layout.*
 
 ---
 
-## ⚙️ Installation and Setup
+## Installation and setup
 
 ### Prerequisites
 
-- Python 3.12 or a compatible Python environment
-- Git
-- Google Gemini API key
-- Groq API key
+- Python environment compatible with the packages in `requirements.txt`.
+- Git.
+- Google Gemini API key.
+- Groq API key.
+- Tesseract OCR and Poppler if you need OCR for images or scanned PDF pages.
 
-### 1. Clone the Repository
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/ro-hitk1/RAG-Based-Intelligent-Question-Answering-system.git
-```
-
-Navigate into the project directory:
-
-```bash
 cd RAG-Based-Intelligent-Question-Answering-system
 ```
 
-### 2. Create a Virtual Environment
+### 2. Create and activate a virtual environment
 
 ```bash
 python -m venv .venv
 ```
 
-Activate it on Windows:
+**Windows (PowerShell):**
 
 ```powershell
-.venv\Scripts\activate
+.venv\Scripts\Activate.ps1
 ```
 
-Activate it on macOS/Linux:
+**macOS / Linux:**
 
 ```bash
 source .venv/bin/activate
 ```
 
-### 3. Install Dependencies
+### 3. Install dependencies
 
 ```bash
 python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 ```
+
+The supplied `requirements.txt` does not currently list Streamlit, although `app.py` imports it. Install it separately to run the web interface:
 
 ```bash
-pip install -r requirements.txt
+python -m pip install streamlit
 ```
 
-### 4. Configure API Keys
+Consider adding `streamlit` to `requirements.txt` so that a fresh environment installs all application dependencies in one step.
+
+### 4. Configure API keys
 
 Create a `.env` file in the project root:
 
@@ -238,142 +239,195 @@ GOOGLE_API_KEY=your_google_api_key
 GROQ_API_KEY=your_groq_api_key
 ```
 
-Replace the placeholder values with your actual API keys.
+The configuration loads these values from environment variables using `python-dotenv` and `os.getenv`. For hosted environments, make sure the deployment exposes both keys as environment variables or adapt the configuration to the host's secrets mechanism.
 
-**Security:** Never commit `.env` or expose API keys in your GitHub repository.
+**Security:** Do not commit `.env`, API keys, or other credentials to Git.
+
+### 5. Install OCR system dependencies (optional)
+
+OCR support requires more than the Python packages:
+
+- Install **Tesseract OCR** and make sure the executable is available on `PATH`.
+- Install **Poppler** for PDF page rendering used by the scanned-PDF OCR fallback.
+
+Without these system tools, normal text-based PDF extraction can still work, but OCR fallback may fail.
 
 ---
 
-## ▶️ Run the Application Locally
+## Run the application
 
-Start the Streamlit application:
+### Streamlit web interface
 
 ```bash
-python -m streamlit run app.py
+streamlit run app.py
 ```
 
-The application will generally be available at:
+Open the local URL printed by Streamlit, usually `http://localhost:8501`.
 
-```text
-http://localhost:8501
-```
+1. Upload one supported document.
+2. Select a chunking strategy and retrieval strategy.
+3. Set the number of retrieved chunks.
+4. Select **Process & Index Document**.
+5. Ask questions in the Knowledge Chat panel.
+6. Expand **Sources** and **Retrieved Context Chunks** to inspect the evidence used for the response.
+7. Use **Metadata filters** to restrict retrieval by file type or PDF page.
 
-### How to Use
+The Streamlit interface currently accepts **one uploaded file at a time**. Use the Python pipeline or `main.py` to ingest multiple files in one run.
 
-1. Open the application in your browser.
-2. Upload a PDF document.
-3. Process the document.
-4. Enter a question related to the uploaded document.
-5. Submit the question.
-6. Review the generated answer.
-7. Expand the retrieved-context section to inspect supporting passages and source information.
+### Command-line: ask one question
 
----
-
-## ☁️ Deployment on Streamlit Community Cloud
-
-The application can be deployed using Streamlit Community Cloud.
-
-### Deployment Steps
-
-1. Push the project files to a GitHub repository.
-2. Visit [Streamlit Community Cloud](https://share.streamlit.io/).
-3. Sign in using GitHub.
-4. Select **Create app**.
-5. Choose your repository and branch.
-6. Set the main file path to:
-
-```text
-app.py
-```
-
-7. Open Advanced Settings and configure the application secrets.
-8. Deploy the application.
-
-### Configure Streamlit Secrets
-
-Add the following in the Streamlit Cloud Secrets section:
-
-```toml
-GOOGLE_API_KEY = "your_google_api_key"
-GROQ_API_KEY = "your_groq_api_key"
-```
-
-The application reads these secrets at runtime. Never store actual API keys in GitHub.
-
----
-
-## 🧪 Testing
-
-The RAG pipeline can be tested independently using:
+`main.py` accepts one or more input paths and requires a question:
 
 ```bash
-python test_pipeline.py
+python main.py ./documents/handbook.pdf ./documents/guide.docx \
+  --question "What are the main topics covered?" \
+  --chunking recursive \
+  --retrieval hybrid
 ```
 
-The test script processes `sample.pdf`, submits a sample question, and displays:
+Available chunking strategies: `recursive`, `semantic`, `parent`.  
+Available retrieval strategies: `vector`, `keyword`, `hybrid`.
 
-- Generated answer
-- Retrieved document contexts
-- Source document names
-- Source page numbers
+### Command-line: interactive PDF session
 
-The implementation has also been manually checked with questions involving document-grounded information, unsupported questions, incorrect assumptions, and unrelated requests.
+```bash
+python test.py --pdf ./documents/handbook.pdf
+```
 
-These are manual functional checks, not a formal benchmark of retrieval or generation quality.
-
----
-
-## 🔍 Example Use Cases
-
-- Research paper question answering
-- Technical documentation analysis
-- Academic PDF exploration
-- Business report understanding
-- Document-based knowledge retrieval
-- Information extraction from lengthy PDF files
+This loads and indexes the PDF, then prompts for questions until you enter `exit`, `quit`, or `q`.
 
 ---
 
-## ⚠️ Limitations
+## Configuration
 
-- The current application focuses on PDF documents.
-- Answer quality depends on document extraction, chunking, retrieval relevance, and LLM generation.
-- Scanned PDFs may require OCR if they do not contain extractable text.
-- Answers may be incomplete when relevant information is not retrieved.
-- The application depends on external Google and Groq API availability and usage limits.
-- Context-grounded prompting reduces unsupported responses but does not guarantee that hallucinations will never occur.
-- The current manual tests do not replace systematic evaluation using metrics such as Faithfulness, Answer Relevancy, Context Precision, and Context Recall.
+`RAGConfig` in `config.py` centralizes model selection and pipeline parameters. The following are the supplied defaults:
 
----
+| Setting | Default | Description |
+|---|---|---|
+| Embedding model | `models/gemini-embedding-001` | Google Gemini embedding model |
+| Chat model | `openai/gpt-oss-120b` | Groq-hosted answer-generation model |
+| Temperature | `0.3` | LLM generation temperature |
+| Chunking strategy | `recursive` | Default chunking mode |
+| Chunk size / overlap | `1000` / `200` | Recursive chunking values, in characters |
+| Retrieval mode | `hybrid` | Uses vector and keyword retrieval |
+| Vector top-k | `8` | Number of vector candidates requested |
+| Keyword top-k | `8` | Number of BM25 candidates requested |
+| Candidate top-k | `12` | Candidate limit before reranking |
+| Final top-k | `4` | Number of chunks selected before later pipeline stages |
+| RRF constant | `60` | Reciprocal Rank Fusion constant |
+| Reranking | Enabled | Uses `cross-encoder/ms-marco-MiniLM-L-6-v2` |
+| Contextual compression | Enabled | Uses a Cross-Encoder sentence-scoring stage |
+| Query rewriting | Disabled | Can be enabled through `enable_query_rewrite` |
+| Embedding cache | Enabled | SQLite cache at `.cache/embeddings.sqlite` |
+| OCR | Enabled | English language by default (`eng`) |
 
-## 🔮 Future Improvements
-
-- Integrate LangGraph for more structured and stateful RAG workflows.
-- Add RAGAS-based evaluation.
-- Implement conversational memory and multi-turn question answering.
-- Support multiple document uploads.
-- Add document comparison and summarization.
-- Explore hybrid search combining semantic and keyword retrieval.
-- Add OCR support for scanned documents.
-- Improve retrieval through reranking.
-- Add authentication and user-specific document management.
-- Implement persistent vector storage for reusable document indexes.
-
----
-
-## 👨‍💻 Author
-
-**Rohit**
-
-GitHub: [@ro-hitk1](https://github.com/ro-hitk1)
+You can override configuration values when constructing `RAGConfig` or modify the defaults in `config.py`.
 
 ---
 
-## 📄 License
+## Use the pipeline from Python
 
-This project is intended for educational and portfolio purposes. Add an appropriate open-source license if you intend to permit reuse, modification, and redistribution.
+```python
+from config import RAGConfig
+from pipeline import RAGPipeline
+
+config = RAGConfig(
+    chunking_strategy="semantic",
+    retrieval_mode="hybrid",
+    final_top_k=4,
+)
+
+rag = RAGPipeline(config)
+rag.ingest([
+    "./documents/handbook.pdf",
+    "./documents/guide.docx",
+])
+rag.index()
+
+result = rag.ask(
+    "What does the document say about system architecture?",
+    metadata_filters={
+        "file_type": ["pdf"],
+        "page": {"gte": 1, "lte": 5},
+    },
+)
+
+print(result["answer"])
+print(result["sources"])
+```
+
+`rag.ask()` returns a dictionary containing:
+
+- `answer` — generated answer text.
+- `sources` — de-duplicated source filenames and page numbers where available.
+- `contexts` — retrieved context text supplied to the answer-generation step.
+
+Metadata filter examples:
+
+```python
+# Exact match
+{"file_type": "pdf"}
+
+# Match any value in a list
+{"file_type": ["pdf", "docx"]}
+
+# Inclusive numeric range
+{"page": {"gte": 2, "lte": 8}}
+```
+
+Filters are applied to retrieved FAISS/BM25 candidates, not as an indexed pre-filter inside those stores. This distinction matters for large corpora or strict multi-tenant isolation.
 
 ---
 
-⭐ If you find this project useful, consider giving the repository a star!
+## Evaluation
+
+The project includes evaluation helpers in `evaluation.py` and a top-k comparison script in `evaluate.py`.
+
+### Metrics
+
+| Category | Metric | How it is calculated |
+|---|---|---|
+| Answer quality | Faithfulness | LLM-as-a-judge score from 1 to 5, based on support in retrieved context |
+| Answer quality | Answer relevance | LLM-as-a-judge score from 1 to 5, based on how directly the answer addresses the question |
+| Answer quality | Context relevance | LLM-as-a-judge score from 1 to 5, based on retrieved-context relevance |
+| Answer quality | Overall score | Arithmetic mean of the three answer-quality scores |
+| Retrieval | Precision@K | Relevant retrieved pages among the first K unique retrieved pages |
+| Retrieval | Recall@K | Relevant ground-truth pages retrieved within K |
+| Retrieval | Reciprocal rank | Reciprocal rank of the first relevant retrieved page |
+| Abstention | Correct abstention rate | Fraction of expected-unanswerable questions for which the answer abstains |
+| Abstention | Answerability accuracy | Accuracy of the rule-based answerable/unanswerable decision |
+
+The answer-quality evaluator uses the configured Groq LLM as a judge. Abstention detection is phrase-based, not a semantic classifier.
+
+### Run the top-k comparison
+
+```bash
+python evaluate.py --pdf ./documents/evaluation.pdf
+```
+
+The script compares final retrieval counts **K = 2, 4, and 6** and prints average answer-quality, retrieval, and abstention metrics.
+
+**Important:** The supplied `evaluate.py` contains example questions about distributed-systems topics (CAP theorem, MapReduce, GFS/HDFS, and YARN), with page-level ground-truth labels for a particular example document. Replace `test_cases` and `relevant_pages` in `evaluate.py` with questions and page labels that match the PDF you are evaluating. The script is an evaluation harness, not a general benchmark dataset.
+
+---
+
+## Implementation notes and limitations
+
+- **Single-file UI:** The Streamlit interface accepts one upload at a time. The ingestion function and `main.py` CLI can accept multiple paths.
+- **Metadata filtering:** Filters are applied after FAISS/BM25 candidate generation. They are not an indexed pre-filter and should not be treated as a large-scale multi-tenant access-control boundary.
+- **Index persistence:** The current pipeline creates a FAISS index when `rag.index()` runs. `vectorstore.py` contains FAISS save/load helper functions, but the supplied pipeline and Streamlit flow do not currently wire them into a persistent index lifecycle. The SQLite embedding cache is persistent separately.
+- **OCR requirements:** Scanned PDFs and image files need the external OCR tools described above. OCR quality depends on image quality and language configuration.
+- **Contextual compression sentence splitting:** In the supplied `retrieval.py`, the sentence-splitting regular expression is double-escaped (`\\s` and `\\n`) inside a raw string. As written, it will not split ordinary whitespace/newlines as intended, so sentence-level compression may not behave as documented until the pattern is corrected. The intended pattern is `r"(?<=[.!?])\s+|\n+"`.
+- **Evaluation coverage:** The included evaluation cases are fixed examples. Results depend on the target PDF, its page layout, model responses, and manually supplied ground-truth pages. They are not published benchmark results.
+- **Model/API dependencies:** Embedding and generation require valid Google and Groq credentials, network access, and available provider quotas. The first Cross-Encoder use may also download its model files.
+- **Grounding is not a guarantee:** Context-only prompting and abstention instructions reduce unsupported answers but cannot guarantee that every generated claim is correct.
+
+---
+
+## License
+
+The supplied project files do not include a `LICENSE` file. Add an appropriate license to the repository before granting permissions for reuse, modification, or redistribution.
+
+---
+
+⭐ If you find SENTIA AI useful, consider starring the [GitHub repository](https://github.com/ro-hitk1/RAG-Based-Intelligent-Question-Answering-system).
