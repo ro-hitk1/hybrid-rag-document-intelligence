@@ -1,0 +1,21 @@
+SENTIA AI - contextual compression and metadata filtering update
+
+Changes:
+- Adds configurable extractive contextual compression after reranking and parent expansion.
+- Adds per-query metadata filters to RAGPipeline.ask(question, metadata_filters=...).
+- Adds Streamlit file-type and page filters for the currently indexed document.
+- Shares the CrossEncoder instance between reranking and compression when model names match.
+- Renames PDF-specific metric/placeholder text in the Streamlit UI.
+
+Implementation notes:
+- Compression uses sentence-level CrossEncoder relevance scoring. It preserves original sentences and source metadata; it is extractive, not generative.
+- Metadata filters support exact values, lists/sets, and dictionaries containing eq, in, gte, lte operators.
+- Metadata filters are applied to retrieved candidates after FAISS/BM25 candidate generation. This is correct for the current in-memory FAISS + BM25 design, but is not an indexed pre-filter for very large multi-tenant corpora.
+- Streamlit currently accepts one uploaded file at a time, matching the original app.
+- Syntax compilation was checked. Runtime retrieval quality and model compatibility still need testing in the user's environment.
+
+Run:
+  python -m pip install -r requirements.txt
+  streamlit run app.py
+
+Do not include .env in the archive. Create it locally with GOOGLE_API_KEY and GROQ_API_KEY.
